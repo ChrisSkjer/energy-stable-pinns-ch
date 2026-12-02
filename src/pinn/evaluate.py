@@ -100,6 +100,8 @@ def load_model(checkpoint_path: str, device: torch.device | str = "cpu") -> PINN
         **hard_ic_kwargs(train_args),  # --hard-ic runs; {} otherwise
         # resolved value (also for --output-scale-ic); 1.0 for older runs
         output_scale=train_args.get("output_scale", 1.0),
+        # None (runs from before --output-scale-mu) = same as output_scale
+        output_scale_mu=train_args.get("output_scale_mu"),
     ).to(device)
     model.load_state_dict(checkpoint["model_state"])
     model.eval()

@@ -94,3 +94,47 @@ def test_hard_ic_keeps_the_state_dict_and_the_pde_residual_runs():
         assert torch.isfinite(r_u).all() and torch.isfinite(r_mu).all()
         bc = torch.rand(40, 3).requires_grad_(True)
         assert torch.isfinite(bc_loss(net, bc))
+
+
+def test_output_scale_mu_scales_only_the_mu_column():
+    import pytest
+    import torch
+
+    from src.pinn.model import PINN
+
+    def make(**kwargs):
+        torch.manual_seed(0)
+        return PINN((0.0, 0.0, 0.0), (1.0, 1.0, 0.01), input_dim=3, output_dim=2,
+                    hidden_layers=2, hidden_width=8, **kwargs)
+
+    pts = torch.rand(30, 3) * torch.tensor([1.0, 1.0, 0.01])
+    with torch.no_grad():
+        raw = make()(pts)
+        same = make(output_scale=0.5)(pts)
+        split = make(output_scale=0.5, output_scale_mu=0.1)(pts)
+    # Default (None) keeps the old behaviour: one scale for both columns.
+    torch.testing.assert_close(same, 0.5 * raw)
+    torch.testing.assert_close(split[:, 0], 0.5 * raw[:, 0])
+    torch.testing.assert_close(split[:, 1], 0.1 * raw[:, 1])
+    assert make(output_scale=0.5).output_scale_mu == 0.5
+    with pytest.raises(ValueError, match="output_scale_mu"):
+        make(output_scale_mu=0.0)
+
+
+def test_output_scale_mu_with_hard_ic_leaves_u_alone():
+    import torch
+
+    from src.pinn.ic_torch import InitialConditionField
+    from src.pinn.model import PINN
+
+    def make(**kwargs):
+        torch.manual_seed(0)
+        return PINN((0.0, 0.0, 0.0), (1.0, 1.0, 0.01), input_dim=3, output_dim=2, hidden_layers=2,
+                    hidden_width=8, hard_ic=InitialConditionField(2, "noise", 0.05, seed=42), **kwargs)
+
+    pts = torch.rand(30, 3) * torch.tensor([1.0, 1.0, 0.01])
+    with torch.no_grad():
+        ref = make(output_scale=0.3)(pts)
+        split = make(output_scale=0.3, output_scale_mu=0.05)(pts)
+    torch.testing.assert_close(split[:, 0], ref[:, 0])
+    torch.testing.assert_close(split[:, 1], ref[:, 1] * (0.05 / 0.3))

@@ -261,6 +261,14 @@ def parse_args() -> argparse.Namespace:
         "grid). The resolved value is stored as output_scale in the checkpoint.",
     )
     parser.add_argument(
+        "--output-scale-mu",
+        type=float,
+        default=None,
+        help="Scale for the mu output alone: mu = A_mu N_mu (default: the same "
+        "as --output-scale / --output-scale-ic). Slows the mu readout on its own. "
+        "The resolved value is stored as output_scale_mu in the checkpoint.",
+    )
+    parser.add_argument(
         "--output-init-scale",
         type=float,
         default=1.0,
@@ -653,6 +661,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--output-scale must be > 0")
     if args.output_scale_ic and args.output_scale != 1.0:
         parser.error("use either --output-scale or --output-scale-ic, not both")
+    if args.output_scale_mu is not None and args.output_scale_mu <= 0:
+        parser.error("--output-scale-mu must be > 0")
     if args.output_init_scale <= 0:
         parser.error("--output-init-scale must be > 0")
     if args.hard_ic_fit and not args.hard_ic:
@@ -764,6 +774,11 @@ def train(args: argparse.Namespace) -> None:
         print(f"output scale: A = max|u0| = {args.output_scale:.4g}")
     elif args.output_scale != 1.0:
         print(f"output scale: A = {args.output_scale:g}")
+    if args.output_scale_mu is None:
+        # Resolved like output_scale, so the checkpoint has the number.
+        args.output_scale_mu = args.output_scale
+    else:
+        print(f"output scale for mu: A_mu = {args.output_scale_mu:g}")
 
     torch.manual_seed(args.weight_seed)
     model = PINN(
@@ -775,6 +790,7 @@ def train(args: argparse.Namespace) -> None:
         hidden_width=args.hidden_width,
         **hard_ic_kwargs(vars(args)),
         output_scale=args.output_scale,
+        output_scale_mu=args.output_scale_mu,
     ).to(device)
     if args.output_init_scale != 1.0:
         # Init only (the bias starts at zero): the state_dict is unchanged, so

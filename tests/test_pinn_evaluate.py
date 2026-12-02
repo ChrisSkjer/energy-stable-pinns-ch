@@ -78,6 +78,28 @@ def test_load_model_restores_architecture_bounds_and_weights(tmp_path):
     assert loaded(points).shape == (20, 2)
 
 
+def test_load_model_restores_the_output_scales(tmp_path):
+    torch.manual_seed(0)
+    model = PINN(
+        lower_bound=(0.0, 0.0, 0.0), upper_bound=(1.0, 1.0, 0.01), input_dim=3, output_dim=2,
+        hidden_layers=2, hidden_width=8, output_scale=0.25, output_scale_mu=0.05,
+    )
+    args = {"x_max": 1.0, "y_max": 1.0, "t_max": 0.01, "hidden_layers": 2, "hidden_width": 8,
+            "output_scale": 0.25, "output_scale_mu": 0.05}
+    torch.save({"model_state": model.state_dict(), "args": args, "history": {}}, tmp_path / "final.pt")
+
+    loaded = load_model(str(tmp_path / "final.pt"))
+    assert (loaded.output_scale, loaded.output_scale_mu) == (0.25, 0.05)
+    points = torch.rand(20, 3) * torch.tensor([1.0, 1.0, 0.01])
+    with torch.no_grad():
+        torch.testing.assert_close(loaded(points), model(points))
+
+    # Runs from before --output-scale-mu: mu uses output_scale.
+    del args["output_scale_mu"]
+    torch.save({"model_state": model.state_dict(), "args": args, "history": {}}, tmp_path / "old.pt")
+    assert load_model(str(tmp_path / "old.pt")).output_scale_mu == 0.25
+
+
 def test_load_model_rebuilds_the_hard_ic(tmp_path):
     from src.pinn.ic_torch import InitialConditionField
 
