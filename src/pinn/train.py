@@ -177,6 +177,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ic-weight", type=float, default=3000, help="Weight on the initial-condition loss term")
     parser.add_argument("--bc-weight", type=float, default=10, help="Weight on the boundary-condition loss term")
     parser.add_argument(
+        "--pde",
+        choices=("ch", "heat"),
+        default="ch",
+        help="PDE in the residual: ch = Cahn-Hilliard; heat = u_t = m lap(u) in "
+        "the same mixed form (mu-equation mu = u). Same IC, BC, points and "
+        "training; a control problem. Not with --energy-penalty (CH energy).",
+    )
+    parser.add_argument(
         "--epsilon",
         type=float,
         default=DEFAULT_EPSILON,
@@ -854,7 +862,7 @@ def train(args: argparse.Namespace) -> None:
         }[args.adaptive_score]
 
         def residual_score(model: torch.nn.Module, candidates: torch.Tensor) -> torch.Tensor:
-            r_u, r_mu = pde_residuals(model, candidates.detach().requires_grad_(True), epsilon=args.epsilon)
+            r_u, r_mu = pde_residuals(model, candidates.detach().requires_grad_(True), epsilon=args.epsilon, pde=args.pde)
             return w_u * r_u.detach() ** 2 + w_mu * r_mu.detach() ** 2
 
         # Seed +6 for the candidates: +1..+5 are taken (see below and above).
@@ -988,6 +996,8 @@ def train(args: argparse.Namespace) -> None:
     # Fixed space-time quadrature grid for the integral penalties, and the
     # exact IC mass the mass penalty holds M(t) to.
     physics_grid = None
+    if args.pde == "heat" and args.energy_penalty:
+        raise SystemExit("--energy-penalty uses the Cahn-Hilliard energy; not with --pde heat")
     if args.energy_penalty or args.mass_penalty:
         n_grid = 8 if args.smoke_test else args.physics_grid
         n_times = 3 if args.smoke_test else args.physics_times
@@ -1003,7 +1013,7 @@ def train(args: argparse.Namespace) -> None:
 
     def compute_loss(points: TrainingPoints) -> dict[str, torch.Tensor]:
         if sa is not None and ("pde_u" in sa or "pde_mu" in sa):
-            r_u, r_mu = pde_residuals(model, points.collocation, epsilon=args.epsilon)
+            r_u, r_mu = pde_residuals(model, points.collocation, epsilon=args.epsilon, pde=args.pde)
             mean = torch.mean
             if pde_t_bins is not None:
                 t = points.collocation[:, -1:]
@@ -1014,7 +1024,7 @@ def train(args: argparse.Namespace) -> None:
             }
         else:
             loss_pde_u, loss_pde_mu = pde_residual_losses(
-                model, points.collocation, epsilon=args.epsilon, window=pde_window, t_bins=pde_t_bins
+                model, points.collocation, epsilon=args.epsilon, pde=args.pde, window=pde_window, t_bins=pde_t_bins
             )
             losses = {
                 "pde_u": args.pde_u_weight * loss_pde_u,
@@ -1086,7 +1096,7 @@ def train(args: argparse.Namespace) -> None:
         )
 
     def record_heldout() -> None:
-        loss_u, loss_mu = pde_residual_losses(model, x_heldout, epsilon=args.epsilon)
+        loss_u, loss_mu = pde_residual_losses(model, x_heldout, epsilon=args.epsilon, pde=args.pde)
         heldout["step"].append(len(history["total"]))
         heldout["pde_u"].append(loss_u.item())
         heldout["pde_mu"].append(loss_mu.item())

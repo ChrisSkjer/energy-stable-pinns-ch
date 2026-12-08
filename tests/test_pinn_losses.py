@@ -48,6 +48,23 @@ def test_pde_residuals_match_hand_derivatives(n_space):
     torch.testing.assert_close(loss_mu, torch.mean(residual_mu**2))
 
 
+class _HeatExact(nn.Module):
+    """Exact heat solution u = mu = e^{-q^2 t} cos(q x), q = 4 pi."""
+
+    def forward(self, p):
+        q = 4 * math.pi
+        u = torch.exp(-q**2 * p[:, 1:2]) * torch.cos(q * p[:, 0:1])
+        return torch.cat([u, u], dim=1)
+
+
+def test_heat_residuals_vanish_on_exact_solution():
+    p = torch.rand(64, 2, dtype=torch.float64, requires_grad=True)
+    loss_u, loss_mu = pde_residual_losses(_HeatExact(), p, pde="heat")
+    assert loss_u.item() < 1e-20 and loss_mu.item() < 1e-20
+    # The same field is not a CH solution.
+    assert pde_residual_losses(_HeatExact(), p, pde="ch")[1].item() > 1e-6
+
+
 def test_bc_loss_1d_uses_x_normal_at_both_ends():
     # du/dx = -pi e^t sin(pi x) vanishes at x = 0 and 1; dmu/dx = 2 x t is 0
     # at x = 0 and 2t at x = 1.

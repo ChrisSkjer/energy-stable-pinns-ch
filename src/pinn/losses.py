@@ -98,12 +98,19 @@ def space_binned_mean(values: torch.Tensor, x: torch.Tensor, bins: tuple[tuple[f
     return torch.mean(sums[filled] / counts[filled])
 
 
-def pde_residual_losses(model: nn.Module, collocation_points: torch.Tensor, epsilon = DEFAULT_EPSILON, m = 1.0, window: tuple[float, float, float] | None = None, t_bins: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+PDES = ("ch", "heat")
+
+
+def pde_residual_losses(model: nn.Module, collocation_points: torch.Tensor, epsilon = DEFAULT_EPSILON, m = 1.0, window: tuple[float, float, float] | None = None, t_bins: torch.Tensor | None = None, pde: str = "ch") -> tuple[torch.Tensor, torch.Tensor]:
     """Residuals of both equations of the Cahn-Hilliard PDE (mixed u/mu
     formulation), at collocation points, via automatic differentiation:
 
         u-equation:  u_t = m * laplacian(mu)
         mu-equation: mu = f'(u) - epsilon^2 * laplacian(u)
+
+    With pde="heat" the mu-equation is mu = u instead, so the pair is the
+    heat equation u_t = m * laplacian(u) in the same mixed form (a control
+    problem: same network, points and training, only the chemistry gone).
 
     Computed together so the forward pass and the first derivatives of u
     and mu are shared between the two residuals.
@@ -127,8 +134,8 @@ def pde_residual_losses(model: nn.Module, collocation_points: torch.Tensor, epsi
     Returns:
         (loss_pde_u, loss_pde_mu): scalar MSEs of the u- and mu-equation residuals.
     """
-    residual_u, residual_mu = pde_residuals(model, collocation_points, epsilon=epsilon, m=m)
-    t = collocation_points[:, -1:]
+    residual_u, residual_mu = pde_residuals(model, collocation_points, epsilon=epsilon, m=m, pde=pde)
+    t =collocation_points[:, -1:]
     if t_bins is not None:
         if window is not None:
             raise ValueError("pass either window or t_bins, not both")
@@ -136,10 +143,12 @@ def pde_residual_losses(model: nn.Module, collocation_points: torch.Tensor, epsi
     return window_weighted_mean(residual_u**2, t, window), window_weighted_mean(residual_mu**2, t, window)
 
 
-def pde_residuals(model: nn.Module, collocation_points: torch.Tensor, epsilon = DEFAULT_EPSILON, m = 1.0) -> tuple[torch.Tensor, torch.Tensor]:
+def pde_residuals(model: nn.Module, collocation_points: torch.Tensor, epsilon = DEFAULT_EPSILON, m = 1.0, pde: str = "ch") -> tuple[torch.Tensor, torch.Tensor]:
     """Pointwise (N, 1) residuals (residual_u, residual_mu) behind
     `pde_residual_losses`, e.g. to rank points for adaptive sampling.
     `collocation_points` needs requires_grad=True."""
+    if pde not in PDES:
+        raise ValueError(f"unknown pde {pde!r}; choose from {PDES}")
     out = model(collocation_points)
     u, mu = out[:,0:1], out[:,1:2]
 
@@ -147,10 +156,13 @@ def pde_residuals(model: nn.Module, collocation_points: torch.Tensor, epsilon = 
     grad_mu = torch.autograd.grad(mu, collocation_points, grad_outputs=torch.ones_like(mu), create_graph=True)[0]
     u_t = grad_u[:, -1:]
 
-    lap_u = laplacian(grad_u, collocation_points)
     lap_mu = laplacian(grad_mu, collocation_points)
-
     residual_u = m * lap_mu - u_t
+
+    if pde == "heat":
+        return residual_u, mu - u
+
+    lap_u = laplacian(grad_u, collocation_points)
 
     #f = 1/4 * (u**2 - 1)**2 dobbel well
     f_u = (u**2 - 1) * u
