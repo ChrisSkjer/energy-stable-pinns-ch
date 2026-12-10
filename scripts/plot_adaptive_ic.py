@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plot_lbfgs_points import MODELS, plot_l2  # noqa: E402
 
-PREFIX = "_adaptive/eps0.05_h100x5_t0_0.01_p20000_wmu{w}_icw{w}_nopdeat-t0_icnorm_e2000-lb400_{s}_heldout_adlb24n500m2000rw100"
+PREFIX = "eps0.05_h100x5_t0_0.01_p20000_wmu{w}_icw{w}_nopdeat-t0_icnorm_e2000-lb400_{s}_heldout_adlb24n500m2000rw100"
 CROSS = PREFIX.format(w=10000, s="sobol")
 NOISE = PREFIX.format(w=3000, s="random")
 CROSS_RUNS = {

@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plot_lbfgs_points import MODELS, plot_l2  # noqa: E402
+from src.pinn.run_paths import run_dir_for  # noqa: E402
 
 PREFIX = "eps0.05_h100x5_t0_0.01_p{p}_wmu10000_icw10000_nopdeat-t0_icnorm_e2000-lb400_sobol_heldout"
 # label -> (n_colloc, adaptive token)
@@ -33,7 +34,7 @@ def main():
         runs = {}
         for label, (p, token) in SCHEDULES.items():
             run = f"{PREFIX.format(p=p)}_{token}_ic-{ic}"
-            if (MODELS / run / "evaluation.npz").exists():  # no adlb100n300rw100 run for two_circles
+            if (Path(run_dir_for(run)) / "evaluation.npz").exists():  # no adlb100n300rw100 run for two_circles
                 runs[label] = run
         plot_l2(runs, OUT / f"adaptive_l2_{ic}.pdf", fem_path=fem, title=f"IC {ic.replace('_', ' ')}")
 
