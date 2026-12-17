@@ -613,6 +613,16 @@ def parse_args() -> argparse.Namespace:
         "1000-step run, to compare budgets within one run. N = 0 saves the "
         "end of Adam, the model L-BFGS starts from.",
     )
+    parser.add_argument(
+        "--save-at-adam-steps",
+        type=int,
+        nargs="+",
+        default=[],
+        metavar="N",
+        help="Also save checkpoints/checkpoint_step<N>.pt after exactly N completed "
+        "Adam steps (same file names as --checkpoint-every), e.g. 0 1 2 5 10 for "
+        "the first steps. N = 0 saves the init.",
+    )
     parser.add_argument("--log-every", type=int, default=100, help="Epochs between progress prints")
     parser.add_argument(
         "--run-name",
@@ -1165,6 +1175,12 @@ def train(args: argparse.Namespace) -> None:
     best_adam_total: float | None = None
     best_adam_state: dict[str, torch.Tensor] | None = None
     adam_stalled = 0
+    save_adam_at = set(args.save_at_adam_steps)
+    if 0 in save_adam_at:
+        save_checkpoint(
+            model, os.path.join(checkpoints_dir, "checkpoint_step000000.pt"), args, history, heldout,
+            adam_steps=0, extras=checkpoint_extras(),
+        )
     adam_start = time.perf_counter()
     for epoch in range(epochs):
         stats_now = layer_stats is not None and (
@@ -1196,7 +1212,7 @@ def train(args: argparse.Namespace) -> None:
             print(f"[adam] epoch {epoch:5d}/{epochs} lr {lr:.2e} {format_losses(losses)}")
         if heldout is not None and (epoch % args.heldout_every == 0 or epoch == epochs - 1):
             record_heldout()
-        if epoch % args.checkpoint_every == 0:
+        if epoch % args.checkpoint_every == 0 or len(history["total"]) in save_adam_at:
             checkpoint_path = os.path.join(checkpoints_dir, f"checkpoint_step{len(history['total']):06d}.pt")
             timing["adam_seconds"] = time.perf_counter() - adam_start
             save_checkpoint(
